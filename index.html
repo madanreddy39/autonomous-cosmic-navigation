@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Autonomous Deep-Space Cosmic Navigation System (AI-EKF Fusion Core)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%2303060f' stroke='%2322d3ee' stroke-width='2'/><polygon points='23,16 11,10 14,16 11,22' fill='%2322d3ee'/></svg>" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #03060f;
+      font-family: 'Inter', sans-serif;
+      color: #e2e8f0;
+    }
+    #spaceCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: grab;
+      touch-action: none;
+    }
+    #spaceCanvas:active {
+      cursor: grabbing;
+    }
+    #spaceCanvas.placing-custom {
+      cursor: crosshair;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .glass-panel {
+      background: rgba(10, 14, 26, 0.76);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(100, 200, 255, 0.25);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .glass-panel::-webkit-scrollbar {
+      width: 5px;
+    }
+    .glass-panel::-webkit-scrollbar-thumb {
+      background: rgba(100, 200, 255, 0.3);
+      border-radius: 4px;
+    }
+    .sensor-pill {
+      transition: all 0.18s ease;
+    }
+    .sensor-pill.active {
+      background: rgba(14, 165, 233, 0.22);
+      border-color: rgba(56, 189, 248, 0.75);
+      color: #e0f2fe;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+    }
+    .sensor-pill.inactive {
+      background: rgba(30, 41, 59, 0.45);
+      border-color: rgba(100, 116, 139, 0.3);
+      color: #64748b;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      background: rgba(100, 200, 255, 0.2);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 18px rgba(34, 197, 94, 0.35); }
+      50% { box-shadow: 0 0 32px rgba(34, 197, 94, 0.75); }
+    }
+    .mission-success-banner {
+      animation: pulseGlow 2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-screen Deep Space Canvas -->
+  <canvas id="spaceCanvas"></canvas>
+
+  <!-- Minimal Top-Left Header & View Controls -->
+  <div class="fixed top-3 left-3 z-20 flex flex-col gap-2 pointer-events-none max-w-md">
+    <div class="glass-panel rounded-xl px-3.5 py-2.5 pointer-events-auto">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+        <h1 class="text-xs sm:text-sm font-semibold tracking-wide text-cyan-100 uppercase">
+          Autonomous Cosmic Navigation
+        </h1>
+      </div>
+      <p class="text-[11px] text-slate-400 mt-0.5">
+        7-State AI-EKF Multi-Sensor Fusion Core (Fermi 3PC Pulsars + Hipparcos + QIMU)
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btnResetView" class="glass-panel hover:bg-sky-900/50 text-sky-200 text-xs font-medium px-3 py-1.5 rounded-lg transition cursor-pointer">
+        Reset View
+      </button>
+      <div class="glass-panel text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg hidden sm:block">
+        Scroll: Zoom &bull; Drag: Pan
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend (Bottom-Left) -->
+  <div class="fixed bottom-3 left-3 z-20 hidden md:flex flex-col gap-1.5 glass-panel rounded-xl px-3 py-2 text-[11px] text-slate-300 pointer-events-none">
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-3 h-0.5 bg-cyan-400"></span>
+      <span>Spacecraft True Trajectory</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 border border-emerald-400 rounded-full"></span>
+      <span>AI-EKF Fused Estimate</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 border border-amber-400 rotate-45"></span>
+      <span>Baseline Pure EKF Estimate</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-fuchsia-500"></span>
+      <span>Target Destination</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="inline-block w-2.5 h-2.5 rounded-full border border-amber-400"></span>
+      <span>Fermi 3PC Millisecond Pulsars</span>
+    </div>
+  </div>
+
+  <!-- Mission Success Celebratory Banner (Top-Center, hidden until arrival) -->
+  <div id="successBanner" class="fixed top-4 left-1/2 -translate-x-1/2 z-30 hidden">
+    <div class="glass-panel mission-success-banner border-emerald-400/70 rounded-2xl px-6 py-3 text-center">
+      <div class="text-emerald-400 font-bold text-sm sm:text-base tracking-wider uppercase">
+        &#10003; MISSION SUCCESS: DESTINATION REACHED
+      </div>
+      <div id="successSubtext" class="text-xs sm:text-sm text-slate-100 font-mono-tech mt-0.5">
+        Arrived at Jupiter in 0.00 Years
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Space Point Helper Toast -->
+  <div id="customPointHint" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 hidden pointer-events-none">
+    <div class="glass-panel border-cyan-400/60 rounded-xl px-4 py-2 text-xs text-cyan-200 font-medium">
+      Click anywhere on the space canvas to place your custom launch point
+    </div>
+  </div>
+
+  <!-- Compact Glassmorphism Control & Telemetry Panel (Bottom-Right) -->
+  <div class="fixed bottom-3 right-3 z-20 w-[330px] sm:w-[365px] max-h-[90vh] overflow-y-auto glass-panel rounded-2xl p-3.5 flex flex-col gap-3">
+    <!-- Header -->
+    <div class="flex items-center justify-between border-b border-sky-400/20 pb-2">
+      <span class="text-xs font-semibold uppercase tracking-wider text-sky-300">Mission Control &amp; Telemetry</span>
+      <span id="statusBadge" class="text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-slate-700/80 text-slate-200 border border-slate-500/40">
+        STANDBY
+      </span>
+    </div>
+
+    <!-- Start & Destination Selectors -->
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Start Location</label>
+        <select id="startSelect" class="w-full bg-slate-900/90 border border-sky-400/30 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-400">
+          <option value="Mercury">Mercury</option>
+          <option value="Venus">Venus</option>
+          <option value="Earth" selected>Earth</option>
+          <option value="Mars">Mars</option>
+          <option value="Jupiter">Jupiter</option>
+          <option value="Saturn">Saturn</option>
+          <option value="Uranus">Uranus</option>
+          <option value="Neptune">Neptune</option>
+          <option value="CUSTOM">Custom Space Point</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Select Destination</label>
+        <select id="destSelect" class="w-full bg-slate-900/90 border border-fuchsia-400/40 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-400">
+          <option value="Mercury">Mercury</option>
+          <option value="Venus">Venus</option>
+          <option value="Earth">Earth</option>
+          <option value="Mars">Mars</option>
+          <option value="Jupiter" selected>Jupiter</option>
+          <option value="Saturn">Saturn</option>
+          <option value="Uranus">Uranus</option>
+          <option value="Neptune">Neptune</option>
+          <option value="DEEP_SPACE">Deep Space (12 AU)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Sensor Fusion Toggles -->
+    <div>
+      <div class="flex items-center justify-between mb-1">
+        <span class="text-[10px] uppercase tracking-wider text-slate-400">Sensor Fusion Core</span>
+        <span id="sensorLockText" class="text-[10px] font-mono-tech text-emerald-400">4/4 LOCKED</span>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="togglePulsar" class="sensor-pill active text-[11px] font-medium py-1 px-2 rounded-lg border text-left flex items-center justify-between cursor-pointer">
+          <span>Pulsar XNAV</span>
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        </button>
+        <button id="toggleStar" class="sensor-pill active text-[11px] font-medium py-1 px-2 rounded-lg border text-left flex items-center justify-between cursor-pointer">
+          <span>Hipparcos Star</span>
+          <span class="w-2 h-2 rounded-full bg-sky-300"></span>
+        </button>
+        <button id="toggleQimu" class="sensor-pill active text-[11px] font-medium py-1 px-2 rounded-lg border text-left flex items-center justify-between cursor-pointer">
+          <span>Quantum IMU</span>
+          <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+        </button>
+        <button id="toggleAI" class="sensor-pill active text-[11px] font-medium py-1 px-2 rounded-lg border text-left flex items-center justify-between cursor-pointer">
+          <span>AI Residual Core</span>
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Speed Slider + Action Buttons -->
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-slate-400">Sim Speed</span>
+        <span id="speedVal" class="font-mono-tech text-sky-300">3x</span>
+      </div>
+      <input id="speedSlider" type="range" min="1" max="10" value="3" class="w-full" />
+
+      <div class="grid grid-cols-2 gap-2 mt-0.5">
+        <button id="btnLaunch" class="bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-semibold text-xs py-2 rounded-xl shadow-lg shadow-cyan-500/20 transition cursor-pointer">
+          Launch / Start Trip
+        </button>
+        <button id="btnReset" class="bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/50 text-slate-200 font-medium text-xs py-2 rounded-xl transition cursor-pointer">
+          Reset Mission
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Mission Output -->
+    <div class="bg-slate-950/65 border border-sky-400/15 rounded-xl p-2.5 flex flex-col gap-1.5 font-mono-tech text-[11px]">
+      <div class="flex justify-between items-center">
+        <span class="text-slate-400">TIME TAKEN:</span>
+        <span id="outTime" class="text-slate-100 font-semibold">0.0 Days</span>
+      </div>
+      <div class="flex justify-between items-center">
+        <span class="text-slate-400">DIST TO TARGET:</span>
+        <span id="outDist" class="text-fuchsia-300">-- AU</span>
+      </div>
+      <div class="flex justify-between items-center">
+        <span class="text-slate-400">FILTERED SPEED:</span>
+        <span id="outSpeed" class="text-cyan-300">0.00 km/s</span>
+      </div>
+      <div class="flex justify-between items-center">
+        <span class="text-slate-400">AI-EKF ERROR (RMS):</span>
+        <span id="outError" class="text-emerald-300">0.0 km</span>
+      </div>
+      <div class="flex justify-between items-center">
+        <span class="text-slate-400">PURE EKF ERROR (RMS):</span>
+        <span id="outBaseError" class="text-amber-300">0.0 km</span>
+      </div>
+    </div>
+
+    <!-- Live AI-EKF vs Pure EKF Position Error Chart -->
+    <div class="bg-slate-950/70 border border-sky-400/20 rounded-xl p-2.5 flex flex-col gap-1.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] uppercase tracking-wider text-sky-300 font-semibold">
+          Position Error (km)
+        </span>
+        <span id="outRmseGain" class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30">
+          RMSE: --
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between text-[10px] font-mono-tech text-slate-400">
+        <div class="flex items-center gap-3">
+          <span class="flex items-center gap-1 text-emerald-300">
+            <span class="inline-block w-3 h-0.5 bg-emerald-400"></span>AI-EKF
+          </span>
+          <span class="flex items-center gap-1 text-amber-300">
+            <span class="inline-block w-3 h-0.5 border-t-2 border-dashed border-amber-400"></span>Pure EKF
+          </span>
+        </div>
+        <button id="btnToggleChart" class="text-sky-400 hover:text-sky-300 cursor-pointer">
+          Hide
+        </button>
+      </div>
+
+      <div id="chartContainer" class="relative w-full h-[120px] rounded-lg overflow-hidden border border-slate-800/80">
+        <canvas id="telemetryChartCanvas" class="w-full h-full block"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONSTANTS, REAL CATALOG DATA & MATRIX UTILITIES
+    // =========================================================================
+    const AU = 149.6e9; // 1 Astronomical Unit in meters
+    const SECONDS_IN_DAY = 86400;
+    const SECONDS_IN_YEAR = 365.25 * SECONDS_IN_DAY;
+    const BASE_TIMESTEP = 3600 * 12; // 12 hours per physics tick
+    const PULSAR_CADENCE_TICKS = 3;  // 36-hour XNAV photon integration cadence
+
+    // Gaussian random sample (Box-Muller transform)
+    function randn() {
+      let u = 0;
+      let v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    // Minimal 2D Matrix Library for 7x7 EKF Operations
+    const Mat = {
+      zeros(r, c) {
+        return Array.from({ length: r }, () => new Float64Array(c));
+      },
+      eye(n) {
+        const m = this.zeros(n, n);
+        for (let i = 0; i < n; i++) m[i][i] = 1.0;
+        return m;
+      },
+      diag(arr) {
+        const n = arr.length;
+        const m = this.zeros(n, n);
+        for (let i = 0; i < n; i++) m[i][i] = arr[i];
+        return m;
+      },
+      clone(A) {
+        return A.map((row) => new Float64Array(row));
+      },
+      transpose(A) {
+        const r = A.length;
+        const c = A[0].length;
+        const T = this.zeros(c, r);
+        for (let i = 0; i < r; i++) {
+          for (let j = 0; j < c; j++) T[j][i] = A[i][j];
+        }
+        return T;
+      },
+      mul(A, B) {
+        const r = A.length;
+        const kLen = A[0].length;
+        const c = B[0].length;
+        const C = this.zeros(r, c);
+        for (let i = 0; i < r; i++) {
+          for (let k = 0; k < kLen; k++) {
+            const aik = A[i][k];
+            if (aik === 0) continue;
+            for (let j = 0; j < c; j++) C[i][j] += aik * B[k][j];
+          }
+        }
+        return C;
+      },
+      add(A, B) {
+        const r = A.length;
+        const c = A[0].length;
+        const C = this.zeros(r, c);
+        for (let i = 0; i < r; i++) {
+          for (let j = 0; j < c; j++) C[i][j] = A[i][j] + B[i][j];
+        }
+        return C;
+      },
+      sub(A, B) {
+        const r = A.length;
+        const c = A[0].length;
+        const C = this.zeros(r, c);
+        for (let i = 0; i < r; i++) {
+          for (let j = 0; j < c; j++) C[i][j] = A[i][j] - B[i][j];
+        }
+        return C;
+      },
+      mulVec(A, v) {
+        const r = A.length;
+        const c = A[0].length;
+        const out = new Float64Array(r);
+        for (let i = 0; i < r; i++) {
+          let sum = 0;
+          for (let j = 0; j < c; j++) sum += A[i][j] * v[j];
+          out[i] = sum;
+        }
+        return out;
+      },
+      inv(A) {
+        const n = A.length;
+        const M = this.zeros(n, 2 * n);
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < n; j++) M[i][j] = A[i][j];
+          M[i][i + n] = 1.0;
+        }
+        for (let i = 0; i < n; i++) {
+          let pivot = i;
+          for (let r = i + 1; r < n; r++) {
+            if (Math.abs(M[r][i]) > Math.abs(M[pivot][i])) pivot = r;
+          }
+          if (Math.abs(M[pivot][i]) < 1e-18) M[pivot][i] = 1e-18;
+          if (pivot !== i) {
+            const tmp = M[i];
+            M[i] = M[pivot];
+            M[pivot] = tmp;
+          }
+          const div = M[i][i];
+          for (let j = 0; j < 2 * n; j++) M[i][j] /= div;
+          for (let r = 0; r < n; r++) {
+            if (r !== i) {
+              const factor = M[r][i];
+              for (let j = 0; j < 2 * n; j++) M[r][j] -= factor * M[i][j];
+            }
+          }
+        }
+        const invA = this.zeros(n, n);
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < n; j++) invA[i][j] = M[i][j + n];
+        }
+        return invA;
+      }
+    };
+
+    // Real Fermi 3PC Millisecond Pulsars (True RA angles & spin periods)
+    const PULSARS = [
+      { name: "PSR J0154+1833", raDeg: 28.65,  periodMs: 2.36 },
+      { name: "PSR J0751+1807", raDeg: 117.79, periodMs: 3.48 },
+      { name: "PSR J1400-1431", raDeg: 210.15, periodMs: 3.08 },
+      { name: "PSR J1959+2048", raDeg: 299.90, periodMs: 1.61 }
+    ].map((p) => ({ ...p, angle: (p.raDeg * Math.PI) / 180 }));
+
+    // Real Hipparcos Reference Stars
+    const HIPPARCOS_STARS = [
+      { name: "Sirius",   hip: "HIP 32349", raDeg: 101.28, color: "#bae6fd", size: 2.8, distFactor: 1.12 },
+      { name: "Canopus",  hip: "HIP 30438", raDeg: 95.98,  color: "#fef9c3", size: 2.6, distFactor: 1.24 },
+      { name: "Arcturus", hip: "HIP 69673", raDeg: 213.91, color: "#fed7aa", size: 2.6, distFactor: 1.16 },
+      { name: "Vega",     hip: "HIP 91262", raDeg: 279.23, color: "#e0f2fe", size: 2.5, distFactor: 1.18 },
+      { name: "Capella",  hip: "HIP 24608", raDeg: 79.17,  color: "#fde68a", size: 2.4, distFactor: 1.20 },
+      { name: "Rigel",    hip: "HIP 24436", raDeg: 78.63,  color: "#bfdbfe", size: 2.5, distFactor: 1.09 }
+    ].map((s) => ({ ...s, angle: (s.raDeg * Math.PI) / 180 }));
+
+    // All 8 Solar System Planets (Real orbital radii in AU & periods in days)
+    const PLANET_SPECS = [
+      { name: "Mercury", au: 0.39,  periodDays: 87.969,   radius: 3.5,  color: "#a8a29e", highlight: "#d6d3d1", initAngle: 0.4 },
+      { name: "Venus",   au: 0.72,  periodDays: 224.701,  radius: 5.5,  color: "#f59e0b", highlight: "#fde68a", initAngle: 2.1 },
+      { name: "Earth",   au: 1.00,  periodDays: 365.256,  radius: 6.0,  color: "#3b82f6", highlight: "#93c5fd", initAngle: 4.0 },
+      { name: "Mars",    au: 1.52,  periodDays: 686.980,  radius: 4.5,  color: "#ef4444", highlight: "#fca5a5", initAngle: 5.2 },
+      { name: "Jupiter", au: 5.20,  periodDays: 4332.59,  radius: 13.0, color: "#d97706", highlight: "#fde68a", initAngle: 0.8 },
+      { name: "Saturn",  au: 9.54,  periodDays: 10759.22, radius: 10.5, color: "#eab308", highlight: "#fef08a", initAngle: 2.7, hasRings: true },
+      { name: "Uranus",  au: 19.19, periodDays: 30688.5,  radius: 7.5,  color: "#22d3ee", highlight: "#a5f3fc", initAngle: 4.6 },
+      { name: "Neptune", au: 30.07, periodDays: 60182.0,  radius: 7.2,  color: "#2563eb", highlight: "#93c5fd", initAngle: 1.6 }
+    ];
+
+    // =========================================================================
+    // 2. ONLINE AI RESIDUAL NEURAL CORRECTOR (5 -> 8 -> 3)
+    // =========================================================================
+    class AIResidualCore {
+      constructor() {
+        this.inputDim = 5;
+        this.hiddenDim = 8;
+        this.outputDim = 3; // [delta_bax, delta_bay, delta_cbias]
+        this.lr = 0.04;
+        this.reset();
+      }
+
+      reset() {
+        this.W1 = Array.from({ length: this.hiddenDim }, () =>
+          Array.from({ length: this.inputDim }, () => (Math.random() - 0.5) * 0.15)
+        );
+        this.b1 = new Float64Array(this.hiddenDim);
+        this.W2 = Array.from({ length: this.outputDim }, () =>
+          Array.from({ length: this.hiddenDim }, () => (Math.random() - 0.5) * 0.08)
+        );
+        this.b2 = new Float64Array(this.outputDim);
+        this.emaInnovX = 0;
+        this.emaInnovY = 0;
+        this.emaInnovCb = 0;
+        this.updates = 0;
+      }
+
+      forward(x) {
+        const h = new Float64Array(this.hiddenDim);
+        for (let i = 0; i < this.hiddenDim; i++) {
+          let s = this.b1[i];
+          for (let j = 0; j < this.inputDim; j++) s += this.W1[i][j] * x[j];
+          h[i] = Math.tanh(s);
+        }
+        const out = new Float64Array(this.outputDim);
+        for (let k = 0; k < this.outputDim; k++) {
+          let s = this.b2[k];
+          for (let i = 0; i < this.hiddenDim; i++) s += this.W2[k][i] * h[i];
+          out[k] = Math.tanh(s);
+        }
+        return { h, out };
+      }
+
+      buildFeatures(vx, vy) {
+        return [
+          Math.tanh(this.emaInnovX / 3e4),
+          Math.tanh(this.emaInnovY / 3e4),
+          Math.tanh(this.emaInnovCb / 1e3),
+          Math.tanh(vx / 3e4),
+          Math.tanh(vy / 3e4)
+        ];
+      }
+
+      // Trains online when each steady-state XNAV pulsar innovation arrives
+      observeInnovation(innovPx, innovPy, innovCb, vx, vy, dt) {
+        // Ignore initial filter lock-in transient (> 200 km) so weights learn clean drift
+        if (Math.hypot(innovPx, innovPy) > 2e5) return;
+
+        this.updates += 1;
+        this.emaInnovX = 0.65 * this.emaInnovX + 0.35 * innovPx;
+        this.emaInnovY = 0.65 * this.emaInnovY + 0.35 * innovPy;
+        this.emaInnovCb = 0.65 * this.emaInnovCb + 0.35 * innovCb;
+
+        const features = this.buildFeatures(vx, vy);
+        const { h, out } = this.forward(features);
+
+        const cycleDt = PULSAR_CADENCE_TICKS * dt;
+        const scaleBias = 0.5 * cycleDt * cycleDt * 2.5e-7;
+        const target = [
+          Math.tanh(-this.emaInnovX / scaleBias),
+          Math.tanh(-this.emaInnovY / scaleBias),
+          Math.tanh(this.emaInnovCb / 200.0)
+        ];
+
+        const dOut = new Float64Array(this.outputDim);
+        for (let k = 0; k < this.outputDim; k++) {
+          const err = target[k] - out[k];
+          dOut[k] = err * (1 - out[k] * out[k]);
+        }
+
+        for (let k = 0; k < this.outputDim; k++) {
+          this.b2[k] += this.lr * dOut[k];
+          for (let i = 0; i < this.hiddenDim; i++) {
+            this.W2[k][i] += this.lr * dOut[k] * h[i];
+          }
+        }
+
+        for (let i = 0; i < this.hiddenDim; i++) {
+          let gradH = 0;
+          for (let k = 0; k < this.outputDim; k++) gradH += dOut[k] * this.W2[k][i];
+          const dH = gradH * (1 - h[i] * h[i]);
+          this.b1[i] += this.lr * dH;
+          for (let j = 0; j < this.inputDim; j++) {
+            this.W1[i][j] += this.lr * dH * features[j];
+          }
+        }
+      }
+
+      // Predicts per-tick bias drift compensation between XNAV fixes
+      predictCorrection(vx, vy) {
+        if (this.updates < 2) {
+          return { corrBax: 0, corrBay: 0, corrCbias: 0 };
+        }
+        const { out } = this.forward(this.buildFeatures(vx, vy));
+        return {
+          corrBax: out[0] * 1.2e-7,
+          corrBay: out[1] * 1.2e-7,
+          corrCbias: out[2] * 20.0
+        };
+      }
+    }
+
+    // =========================================================================
+    // 3. 7-STATE EXTENDED KALMAN FILTER (px, py, vx, vy, bax, bay, cbias)
+    // =========================================================================
+    class EKF7State {
+      constructor() {
+        this.reset(0, 0, 0, 0);
+      }
+
+      reset(px, py, vx, vy) {
+        this.x = new Float64Array([
+          px + 1.5e7 * randn(),
+          py + 1.5e7 * randn(),
+          vx + 200.0 * randn(),
+          vy + 200.0 * randn(),
+          0.0,
+          0.0,
+          0.0
+        ]);
+        this.P = Mat.diag([1e15, 1e15, 1e6, 1e6, 1e-8, 1e-8, 1e8]);
+        this.Q = Mat.diag([1e4, 1e4, 0.5, 0.5, 1e-16, 1e-16, 2e3]);
+      }
+
+      cloneStateFrom(other) {
+        this.x = new Float64Array(other.x);
+        this.P = Mat.clone(other.P);
+        this.Q = Mat.clone(other.Q);
+      }
+
+      predict(axMeas, ayMeas, dt, aiCore, useAI) {
+        let [px, py, vx, vy, bax, bay, cb] = this.x;
+
+        if (useAI && aiCore) {
+          const corr = aiCore.predictCorrection(vx, vy);
+          bax += corr.corrBax;
+          bay += corr.corrBay;
+          cb += corr.corrCbias;
+        }
+
+        const ax = axMeas - bax;
+        const ay = ayMeas - bay;
+
+        this.x[0] = px + vx * dt + 0.5 * ax * dt * dt;
+        this.x[1] = py + vy * dt + 0.5 * ay * dt * dt;
+        this.x[2] = vx + ax * dt;
+        this.x[3] = vy + ay * dt;
+        this.x[4] = bax;
+        this.x[5] = bay;
+        this.x[6] = cb;
+
+        const F = Mat.eye(7);
+        F[0][2] = dt;
+        F[1][3] = dt;
+        F[0][4] = -0.5 * dt * dt;
+        F[1][5] = -0.5 * dt * dt;
+        F[2][4] = -dt;
+        F[3][5] = -dt;
+
+        const FP = Mat.mul(F, this.P);
+        const FT = Mat.transpose(F);
+        this.P = Mat.add(Mat.mul(FP, FT), this.Q);
+      }
+
+      updatePulsars(angles, rMeas, sigmaPulsar, aiCore, useAI, dt) {
+        const n = angles.length;
+        const H = Mat.zeros(n, 7);
+        const y = new Float64Array(n);
+        const px = this.x[0];
+        const py = this.x[1];
+        const cb = this.x[6];
+
+        for (let i = 0; i < n; i++) {
+          const ux = Math.cos(angles[i]);
+          const uy = Math.sin(angles[i]);
+          const h = ux * px + uy * py + cb;
+          y[i] = rMeas[i] - h;
+          H[i][0] = ux;
+          H[i][1] = uy;
+          H[i][6] = 1.0;
+        }
+
+        const R = Mat.diag(Array(n).fill(sigmaPulsar * sigmaPulsar));
+        const HT = Mat.transpose(H);
+        const S = Mat.add(Mat.mul(Mat.mul(H, this.P), HT), R);
+        const K = Mat.mul(Mat.mul(this.P, HT), Mat.inv(S));
+        const dx = Mat.mulVec(K, y);
+
+        if (useAI && aiCore) {
+          aiCore.observeInnovation(dx[0], dx[1], dx[6], this.x[2], this.x[3], dt);
+        }
+
+        for (let i = 0; i < 7; i++) this.x[i] += dx[i];
+        const I = Mat.eye(7);
+        const KH = Mat.mul(K, H);
+        this.P = Mat.mul(Mat.sub(I, KH), this.P);
+      }
+
+      updateStarBearing(bearingMeas, sigmaStar) {
+        const px = this.x[0];
+        const py = this.x[1];
+        const r2 = px * px + py * py + 1e-6;
+        const pred = Math.atan2(py, px);
+
+        let y = bearingMeas - pred;
+        while (y > Math.PI) y -= 2 * Math.PI;
+        while (y < -Math.PI) y += 2 * Math.PI;
+
+        const H = Mat.zeros(1, 7);
+        H[0][0] = -py / r2;
+        H[0][1] = px / r2;
+
+        const HT = Mat.transpose(H);
+        const HP = Mat.mul(H, this.P);
+        const S = Mat.mul(HP, HT)[0][0] + sigmaStar * sigmaStar;
+        const PHT = Mat.mul(this.P, HT);
+
+        const K = Mat.zeros(7, 1);
+        for (let i = 0; i < 7; i++) {
+          K[i][0] = PHT[i][0] / S;
+          this.x[i] += K[i][0] * y;
+        }
+
+        const I = Mat.eye(7);
+        this.P = Mat.mul(Mat.sub(I, Mat.mul(K, H)), this.P);
+      }
+    }
+
+    // =========================================================================
+    // 4. CALIBRATED SENSOR SUITE (QIMU + FERMI 3PC PULSARS + HIPPARCOS)
+    // =========================================================================
+    class SensorSuite {
+      constructor() {
+        this.reset();
+      }
+
+      reset() {
+        this.trueBax = 2.0e-6;
+        this.trueBay = -1.8e-6;
+        this.trueCbias = 1200.0;
+        this.qimuWhiteNoise = 5e-6;
+        this.qimuBiasRW = 1.2e-7;
+        this.clockRW = 45.0;
+        this.pulsarNoise = 500.0;
+        this.starNoise = (0.05 * Math.PI) / 180;
+      }
+
+      stepDrift() {
+        this.trueBax += 8e-8 + randn() * this.qimuBiasRW;
+        this.trueBay += -6e-8 + randn() * this.qimuBiasRW;
+        this.trueCbias += 15.0 + randn() * this.clockRW;
+      }
+
+      measureQIMU(trueAx, trueAy, enabled) {
+        if (!enabled) {
+          return [
+            trueAx + randn() * 2.5e-3,
+            trueAy + randn() * 2.5e-3
+          ];
+        }
+        return [
+          trueAx + this.trueBax + randn() * this.qimuWhiteNoise,
+          trueAy + this.trueBay + randn() * this.qimuWhiteNoise
+        ];
+      }
+
+      measurePulsars(px, py) {
+        return PULSARS.map((p) => {
+          const ux = Math.cos(p.angle);
+          const uy = Math.sin(p.angle);
+          return ux * px + uy * py + this.trueCbias + randn() * this.pulsarNoise;
+        });
+      }
+
+      measureStarBearing(px, py) {
+        let b = Math.atan2(py, px) + randn() * this.starNoise;
+        while (b > Math.PI) b -= 2 * Math.PI;
+        while (b < -Math.PI) b += 2 * Math.PI;
+        return b;
+      }
+    }
+
+    // =========================================================================
+    // 5. LIVE TELEMETRY CHART (PER-TICK RECORDING + ROLLING CYCLE RMS)
+    // =========================================================================
+    class TelemetryChart {
+      constructor(chartCanvas, options) {
+        this.canvas = chartCanvas;
+        this.ctx = chartCanvas.getContext("2d");
+        this.maxPoints = (options && options.maxPoints) || 180;
+        this.skipInitialTicks = (options && options.skipInitialTicks) || 12;
+        this.windowSize = (options && options.windowSize) || 6; // 2 XNAV cycles for crisp curves
+        this.reset();
+      }
+
+      reset() {
+        this.history = [];
+        this.winAi = [];
+        this.winBase = [];
+        this.totalTicks = 0;
+        this.sumSqAi = 0;
+        this.sumSqBase = 0;
+        this.rmseCount = 0;
+        this.latestAiRms = 0;
+        this.latestBaseRms = 0;
+        this.render();
+      }
+
+      // Called on EVERY physics tick (never aliased by simSpeed!)
+      recordTick(timeDays, aiErrKm, baseErrKm) {
+        const safeAi = Number.isFinite(aiErrKm) ? Math.max(0, aiErrKm) : 0;
+        const safeBase = Number.isFinite(baseErrKm) ? Math.max(0, baseErrKm) : 0;
+
+        this.totalTicks += 1;
+
+        // Skip initial lock-in transient so both curves remain cleanly scaled
+        if (this.totalTicks <= this.skipInitialTicks) {
+          this.latestAiRms = safeAi;
+          this.latestBaseRms = safeBase;
+          return;
+        }
+
+        this.sumSqAi += safeAi * safeAi;
+        this.sumSqBase += safeBase * safeBase;
+        this.rmseCount += 1;
+
+        this.winAi.push(safeAi);
+        this.winBase.push(safeBase);
+        if (this.winAi.length > this.windowSize) this.winAi.shift();
+        if (this.winBase.length > this.windowSize) this.winBase.shift();
+
+        let sAi = 0;
+        let sBase = 0;
+        for (let i = 0; i < this.winAi.length; i++) {
+          sAi += this.winAi[i] * this.winAi[i];
+          sBase += this.winBase[i] * this.winBase[i];
+        }
+        this.latestAiRms = Math.sqrt(sAi / this.winAi.length);
+        this.latestBaseRms = Math.sqrt(sBase / this.winBase.length);
+
+        this.history.push({
+          timeDays,
+          aiErrKm: this.latestAiRms,
+          baseErrKm: this.latestBaseRms
+        });
+        if (this.history.length > this.maxPoints) {
+          this.history.shift();
+        }
+      }
+
+      getStats() {
+        if (this.rmseCount === 0) {
+          return { aiRmseKm: 0, baseRmseKm: 0, improvementPct: 0, hasData: false };
+        }
+        const aiRmseKm = Math.sqrt(this.sumSqAi / this.rmseCount);
+        const baseRmseKm = Math.sqrt(this.sumSqBase / this.rmseCount);
+        const improvementPct = baseRmseKm > 1e-6 ? ((baseRmseKm - aiRmseKm) / baseRmseKm) * 100 : 0;
+        return { aiRmseKm, baseRmseKm, improvementPct, hasData: true };
+      }
+
+      formatKm(val) {
+        if (val >= 10000) return `${(val / 1000).toFixed(0)}k`;
+        if (val >= 1000) return `${(val / 1000).toFixed(1)}k`;
+        if (val >= 100) return `${val.toFixed(0)}`;
+        if (val >= 10) return `${val.toFixed(1)}`;
+        return `${val.toFixed(2)}`;
+      }
+
+      resizeToDisplaySize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = this.canvas.getBoundingClientRect();
+        const cssW = Math.max(10, Math.round(rect.width || 300));
+        const cssH = Math.max(10, Math.round(rect.height || 120));
+        const targetW = Math.round(cssW * dpr);
+        const targetH = Math.round(cssH * dpr);
+        if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+          this.canvas.width = targetW;
+          this.canvas.height = targetH;
+        }
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w: cssW, h: cssH };
+      }
+
+      render() {
+        const { w, h } = this.resizeToDisplaySize();
+        const c = this.ctx;
+
+        c.fillStyle = "#060b18";
+        c.fillRect(0, 0, w, h);
+
+        const padL = 36;
+        const padR = 10;
+        const padT = 10;
+        const padB = 18;
+        const plotW = Math.max(10, w - padL - padR);
+        const plotH = Math.max(10, h - padT - padB);
+
+        c.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        c.lineWidth = 1;
+        const gridRows = 3;
+        for (let i = 0; i <= gridRows; i++) {
+          const y = padT + (plotH * i) / gridRows;
+          c.beginPath();
+          c.moveTo(padL, y);
+          c.lineTo(w - padR, y);
+          c.stroke();
+        }
+
+        if (this.history.length < 2) {
+          c.fillStyle = "rgba(148, 163, 184, 0.55)";
+          c.font = "10px 'JetBrains Mono', monospace";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          const msg = this.totalTicks > 0
+            ? "Locking onto Fermi 3PC pulsars..."
+            : "Launch mission to stream live EKF telemetry";
+          c.fillText(msg, padL + plotW / 2, padT + plotH / 2);
+          return;
+        }
+
+        let maxVal = 10;
+        for (const pt of this.history) {
+          if (pt.aiErrKm > maxVal) maxVal = pt.aiErrKm;
+          if (pt.baseErrKm > maxVal) maxVal = pt.baseErrKm;
+        }
+        const yMax = maxVal * 1.18;
+
+        const mapX = (idx) => padL + (idx / (this.history.length - 1)) * plotW;
+        const mapY = (val) => padT + plotH - (Math.min(val, yMax) / yMax) * plotH;
+
+        c.fillStyle = "rgba(148, 163, 184, 0.72)";
+        c.font = "9px 'JetBrains Mono', monospace";
+        c.textAlign = "right";
+        c.textBaseline = "middle";
+        for (let i = 0; i <= gridRows; i++) {
+          const val = yMax * (1 - i / gridRows);
+          const y = padT + (plotH * i) / gridRows;
+          c.fillText(this.formatKm(val), padL - 4, y);
+        }
+
+        const tStart = this.history[0].timeDays;
+        const tEnd = this.history[this.history.length - 1].timeDays;
+        c.textBaseline = "bottom";
+        c.textAlign = "left";
+        c.fillText(`${tStart.toFixed(0)}d`, padL, h - 3);
+        c.textAlign = "right";
+        c.fillText(`${tEnd.toFixed(0)}d`, w - padR, h - 3);
+
+        // 1) AI-EKF translucent gradient fill
+        const fillGrad = c.createLinearGradient(0, padT, 0, padT + plotH);
+        fillGrad.addColorStop(0, "rgba(52, 211, 153, 0.22)");
+        fillGrad.addColorStop(1, "rgba(52, 211, 153, 0.0)");
+        c.fillStyle = fillGrad;
+        c.beginPath();
+        for (let i = 0; i < this.history.length; i++) {
+          const x = mapX(i);
+          const y = mapY(this.history[i].aiErrKm);
+          if (i === 0) c.moveTo(x, y);
+          else c.lineTo(x, y);
+        }
+        c.lineTo(mapX(this.history.length - 1), padT + plotH);
+        c.lineTo(mapX(0), padT + plotH);
+        c.closePath();
+        c.fill();
+
+        // 2) AI-EKF curve (Emerald solid)
+        c.strokeStyle = "#34d399";
+        c.lineWidth = 2.0;
+        c.beginPath();
+        for (let i = 0; i < this.history.length; i++) {
+          const x = mapX(i);
+          const y = mapY(this.history[i].aiErrKm);
+          if (i === 0) c.moveTo(x, y);
+          else c.lineTo(x, y);
+        }
+        c.stroke();
+
+        // 3) Baseline Pure EKF curve (Amber dashed, drawn ON TOP so it is always visible even when AI is OFF)
+        c.save();
+        c.strokeStyle = "#fbbf24";
+        c.lineWidth = 1.8;
+        c.setLineDash([5, 3]);
+        c.beginPath();
+        for (let i = 0; i < this.history.length; i++) {
+          const x = mapX(i);
+          const y = mapY(this.history[i].baseErrKm);
+          if (i === 0) c.moveTo(x, y);
+          else c.lineTo(x, y);
+        }
+        c.stroke();
+        c.restore();
+
+        // Latest sample dots
+        const lastIdx = this.history.length - 1;
+        const last = this.history[lastIdx];
+        const lx = mapX(lastIdx);
+
+        c.fillStyle = "#34d399";
+        c.beginPath();
+        c.arc(lx, mapY(last.aiErrKm), 3.0, 0, Math.PI * 2);
+        c.fill();
+
+        c.fillStyle = "#fbbf24";
+        c.beginPath();
+        c.arc(lx, mapY(last.baseErrKm), 3.0, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+
+    // =========================================================================
+    // 6. SIMULATION STATE, PLANETS & PARTICLE SYSTEMS
+    // =========================================================================
+    const canvas = document.getElementById("spaceCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+
+    const camera = {
+      x: 0,
+      y: 0,
+      zoom: 1.0,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      camStartX: 0,
+      camStartY: 0
+    };
+
+    const VIS_POWER = 0.52;
+    function getBaseScale() {
+      return Math.min(width, height) * 0.068;
+    }
+    function worldToScreen(xMeters, yMeters) {
+      const rAU = Math.hypot(xMeters, yMeters) / AU;
+      const angle = Math.atan2(yMeters, xMeters);
+      const rVis = Math.pow(rAU, VIS_POWER) * getBaseScale() * camera.zoom;
+      return {
+        x: width * 0.5 + camera.x + Math.cos(angle) * rVis,
+        y: height * 0.5 + camera.y + Math.sin(angle) * rVis
+      };
+    }
+    function screenToWorld(sx, sy) {
+      const dx = sx - (width * 0.5 + camera.x);
+      const dy = sy - (height * 0.5 + camera.y);
+      const rVis = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      const rAU = Math.pow(rVis / (getBaseScale() * camera.zoom), 1 / VIS_POWER);
+      return {
+        x: Math.cos(angle) * rAU * AU,
+        y: Math.sin(angle) * rAU * AU
+      };
+    }
+
+    // Planets with angular rate & instantaneous orbital velocity (vx, vy)
+    const planets = PLANET_SPECS.map((spec) => {
+      const omega = (2 * Math.PI) / (spec.periodDays * SECONDS_IN_DAY);
+      const r = spec.au * AU;
+      return {
+        ...spec,
+        omega,
+        angle: spec.initAngle,
+        x: Math.cos(spec.initAngle) * r,
+        y: Math.sin(spec.initAngle) * r,
+        vx: -Math.sin(spec.initAngle) * r * omega,
+        vy: Math.cos(spec.initAngle) * r * omega
+      };
+    });
+
+    const deepSpaceWaypoint = {
+      name: "Deep Space (12 AU)",
+      au: 12.0,
+      periodDays: 0,
+      omega: 0,
+      angle: -0.65,
+      x: Math.cos(-0.65) * 12.0 * AU,
+      y: Math.sin(-0.65) * 12.0 * AU,
+      vx: 0,
+      vy: 0
+    };
+
+    // Adaptive cruise speed ensures spacecraft outpaces even Mercury (~48 km/s)
+    function getCruiseSpeed(target) {
+      const targetOrbSpeed = target.omega ? target.omega * target.au * AU : 0;
+      return Math.max(28000, targetOrbSpeed * 1.45);
+    }
+
+    const bgStars = Array.from({ length: 240 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.4 + 0.3,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.015 + Math.random() * 0.03
+    }));
+
+    const mainBelt = Array.from({ length: 340 }, () => {
+      const au = 2.1 + Math.random() * 1.3;
+      return {
+        au,
+        angle: Math.random() * Math.PI * 2,
+        omega: (2 * Math.PI) / ((1400 + Math.random() * 800) * SECONDS_IN_DAY),
+        size: Math.random() * 1.4 + 0.6,
+        alpha: 0.3 + Math.random() * 0.45
+      };
+    });
+
+    const kuiperBelt = Array.from({ length: 280 }, () => {
+      const au = 31.5 + Math.random() * 12.5;
+      return {
+        au,
+        angle: Math.random() * Math.PI * 2,
+        omega: (2 * Math.PI) / ((80000 + Math.random() * 40000) * SECONDS_IN_DAY),
+        size: Math.random() * 1.3 + 0.5,
+        alpha: 0.2 + Math.random() * 0.35
+      };
+    });
+
+    const sensorConfig = {
+      pulsar: true,
+      star: true,
+      qimu: true,
+      ai: true
+    };
+
+    const ekf = new EKF7State();
+    const baselineEkf = new EKF7State();
+    const aiCore = new AIResidualCore();
+    const sensors = new SensorSuite();
+    const telemetryChart = new TelemetryChart(document.getElementById("telemetryChartCanvas"), {
+      maxPoints: 180,
+      skipInitialTicks: 12,
+      windowSize: 6
+    });
+
+    const mission = {
+      status: "STANDBY",
+      startKey: "Earth",
+      destKey: "Jupiter",
+      customStart: null,
+      simSpeed: 3,
+      elapsedSeconds: 0,
+      tickCount: 0,
+      sc: {
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        trail: []
+      }
+    };
+
+    function getBodyByKey(key) {
+      if (key === "DEEP_SPACE") return deepSpaceWaypoint;
+      return planets.find((p) => p.name === key) || planets[2];
+    }
+
+    function resetFiltersAt(sx, sy, vx, vy) {
+      ekf.reset(sx, sy, vx, vy);
+      baselineEkf.cloneStateFrom(ekf);
+      aiCore.reset();
+      sensors.reset();
+      telemetryChart.reset();
+    }
+
+    function placeSpacecraftAtStart() {
+      let sx;
+      let sy;
+      if (mission.startKey === "CUSTOM" && mission.customStart) {
+        sx = mission.customStart.x;
+        sy = mission.customStart.y;
+      } else {
+        const startBody = getBodyByKey(mission.startKey === "CUSTOM" ? "Earth" : mission.startKey);
+        sx = startBody.x;
+        sy = startBody.y;
+      }
+      mission.sc.x = sx;
+      mission.sc.y = sy;
+      mission.sc.vx = 0;
+      mission.sc.vy = 0;
+      mission.sc.trail = [{ x: sx, y: sy }];
+      mission.tickCount = 0;
+      resetFiltersAt(sx, sy, 0, 0);
+    }
+
+    // =========================================================================
+    // 7. UI BINDINGS & INTERACTIONS
+    // =========================================================================
+    const startSelect = document.getElementById("startSelect");
+    const destSelect = document.getElementById("destSelect");
+    const btnLaunch = document.getElementById("btnLaunch");
+    const btnReset = document.getElementById("btnReset");
+    const btnResetView = document.getElementById("btnResetView");
+    const btnToggleChart = document.getElementById("btnToggleChart");
+    const chartContainer = document.getElementById("chartContainer");
+    const speedSlider = document.getElementById("speedSlider");
+    const speedVal = document.getElementById("speedVal");
+    const statusBadge = document.getElementById("statusBadge");
+    const outTime = document.getElementById("outTime");
+    const outDist = document.getElementById("outDist");
+    const outSpeed = document.getElementById("outSpeed");
+    const outError = document.getElementById("outError");
+    const outBaseError = document.getElementById("outBaseError");
+    const outRmseGain = document.getElementById("outRmseGain");
+    const sensorLockText = document.getElementById("sensorLockText");
+    const successBanner = document.getElementById("successBanner");
+    const successSubtext = document.getElementById("successSubtext");
+    const customPointHint = document.getElementById("customPointHint");
+
+    function formatTime(sec) {
+      const days = sec / SECONDS_IN_DAY;
+      const years = sec / SECONDS_IN_YEAR;
+      if (years >= 1.0) return `${years.toFixed(2)} Years (${Math.round(days)} d)`;
+      return `${days.toFixed(1)} Days`;
+    }
+
+    function updateStatusUI() {
+      if (mission.status === "STANDBY") {
+        statusBadge.textContent = "STANDBY";
+        statusBadge.className = "text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-slate-700/80 text-slate-200 border border-slate-500/40";
+        outTime.className = "text-slate-100 font-semibold";
+        successBanner.classList.add("hidden");
+      } else if (mission.status === "NAVIGATING") {
+        statusBadge.textContent = "NAVIGATING";
+        statusBadge.className = "text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-cyan-900/80 text-cyan-300 border border-cyan-400/50";
+        outTime.className = "text-cyan-200 font-semibold";
+        successBanner.classList.add("hidden");
+      } else {
+        statusBadge.textContent = "REACHED!";
+        statusBadge.className = "text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-emerald-900/80 text-emerald-300 border border-emerald-400/60";
+        outTime.className = "text-emerald-400 font-bold";
+        const destName = getBodyByKey(mission.destKey).name;
+        successSubtext.textContent = `Arrived at ${destName} in ${formatTime(mission.elapsedSeconds)}`;
+        successBanner.classList.remove("hidden");
+      }
+    }
+
+    function updateSensorLockUI() {
+      const activeCount = [sensorConfig.pulsar, sensorConfig.star, sensorConfig.qimu, sensorConfig.ai].filter(Boolean).length;
+      sensorLockText.textContent = `${activeCount}/4 LOCKED`;
+      sensorLockText.className = activeCount >= 3
+        ? "text-[10px] font-mono-tech text-emerald-400"
+        : activeCount >= 1
+        ? "text-[10px] font-mono-tech text-amber-400"
+        : "text-[10px] font-mono-tech text-rose-400";
+    }
+
+    function bindToggle(id, key) {
+      const el = document.getElementById(id);
+      el.addEventListener("click", () => {
+        sensorConfig[key] = !sensorConfig[key];
+        el.classList.toggle("active", sensorConfig[key]);
+        el.classList.toggle("inactive", !sensorConfig[key]);
+        updateSensorLockUI();
+      });
+    }
+    bindToggle("togglePulsar", "pulsar");
+    bindToggle("toggleStar", "star");
+    bindToggle("toggleQimu", "qimu");
+    bindToggle("toggleAI", "ai");
+
+    btnToggleChart.addEventListener("click", () => {
+      const isHidden = chartContainer.classList.toggle("hidden");
+      btnToggleChart.textContent = isHidden ? "Show" : "Hide";
+      if (!isHidden) telemetryChart.render();
+    });
+
+    startSelect.addEventListener("change", () => {
+      mission.startKey = startSelect.value;
+      if (mission.startKey === "CUSTOM") {
+        canvas.classList.add("placing-custom");
+        customPointHint.classList.remove("hidden");
+      } else {
+        canvas.classList.remove("placing-custom");
+        customPointHint.classList.add("hidden");
+      }
+      if (mission.status === "STANDBY") placeSpacecraftAtStart();
+    });
+
+    destSelect.addEventListener("change", () => {
+      mission.destKey = destSelect.value;
+    });
+
+    speedSlider.addEventListener("input", () => {
+      mission.simSpeed = parseInt(speedSlider.value, 10);
+      speedVal.textContent = `${mission.simSpeed}x`;
+    });
+
+    btnLaunch.addEventListener("click", () => {
+      if (mission.startKey === "CUSTOM" && !mission.customStart) {
+        customPointHint.classList.remove("hidden");
+        return;
+      }
+      mission.elapsedSeconds = 0;
+      mission.tickCount = 0;
+      placeSpacecraftAtStart();
+
+      const target = getBodyByKey(mission.destKey);
+      const cruiseSpeed = getCruiseSpeed(target);
+      const dx = target.x - mission.sc.x;
+      const dy = target.y - mission.sc.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      mission.sc.vx = (dx / dist) * cruiseSpeed;
+      mission.sc.vy = (dy / dist) * cruiseSpeed;
+
+      resetFiltersAt(mission.sc.x, mission.sc.y, mission.sc.vx, mission.sc.vy);
+      mission.status = "NAVIGATING";
+      canvas.classList.remove("placing-custom");
+      customPointHint.classList.add("hidden");
+      outRmseGain.textContent = "RMSE: --";
+      updateStatusUI();
+    });
+
+    btnReset.addEventListener("click", () => {
+      mission.status = "STANDBY";
+      mission.elapsedSeconds = 0;
+      mission.tickCount = 0;
+      placeSpacecraftAtStart();
+      outTime.textContent = "0.0 Days";
+      outSpeed.textContent = "0.00 km/s";
+      outError.textContent = "0.0 km";
+      outBaseError.textContent = "0.0 km";
+      outRmseGain.textContent = "RMSE: --";
+      updateStatusUI();
+    });
+
+    btnResetView.addEventListener("click", () => {
+      camera.x = 0;
+      camera.y = 0;
+      camera.zoom = 1.0;
+    });
+
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      camera.zoom = Math.max(0.45, Math.min(6.0, camera.zoom * factor));
+    }, { passive: false });
+
+    canvas.addEventListener("mousedown", (e) => {
+      if (mission.startKey === "CUSTOM" && mission.status === "STANDBY") {
+        mission.customStart = screenToWorld(e.clientX, e.clientY);
+        placeSpacecraftAtStart();
+        customPointHint.classList.add("hidden");
+        return;
+      }
+      camera.isDragging = true;
+      camera.dragStartX = e.clientX;
+      camera.dragStartY = e.clientY;
+      camera.camStartX = camera.x;
+      camera.camStartY = camera.y;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!camera.isDragging) return;
+      camera.x = camera.camStartX + (e.clientX - camera.dragStartX);
+      camera.y = camera.camStartY + (e.clientY - camera.dragStartY);
+    });
+
+    window.addEventListener("mouseup", () => {
+      camera.isDragging = false;
+    });
+
+    canvas.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        if (mission.startKey === "CUSTOM" && mission.status === "STANDBY") {
+          mission.customStart = screenToWorld(t.clientX, t.clientY);
+          placeSpacecraftAtStart();
+          customPointHint.classList.add("hidden");
+          return;
+        }
+        camera.isDragging = true;
+        camera.dragStartX = t.clientX;
+        camera.dragStartY = t.clientY;
+        camera.camStartX = camera.x;
+        camera.camStartY = camera.y;
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (!camera.isDragging || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      camera.x = camera.camStartX + (t.clientX - camera.dragStartX);
+      camera.y = camera.camStartY + (t.clientY - camera.dragStartY);
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", () => {
+      camera.isDragging = false;
+    });
+
+    // =========================================================================
+    // 8. PHYSICS, PREDICTIVE INTERCEPT & PARALLEL AI-EKF vs. PURE EKF STEP
+    // =========================================================================
+    function stepSimulation() {
+      const subSteps = mission.simSpeed;
+      const dt = BASE_TIMESTEP;
+      const pulsarAngles = PULSARS.map((p) => p.angle);
+      let navigatedThisFrame = false;
+
+      for (let s = 0; s < subSteps; s++) {
+        // 1) Orbit planets with updated orbital velocity vectors
+        for (const p of planets) {
+          p.angle += p.omega * dt;
+          const r = p.au * AU;
+          p.x = Math.cos(p.angle) * r;
+          p.y = Math.sin(p.angle) * r;
+          p.vx = -Math.sin(p.angle) * r * p.omega;
+          p.vy = Math.cos(p.angle) * r * p.omega;
+        }
+
+        // 2) Orbit asteroid & Kuiper belt particles
+        for (const a of mainBelt) a.angle += a.omega * dt;
+        for (const k of kuiperBelt) k.angle += k.omega * dt;
+
+        // 3) Keep spacecraft docked at start body while in STANDBY
+        if (mission.status === "STANDBY" && mission.startKey !== "CUSTOM") {
+          const sb = getBodyByKey(mission.startKey);
+          mission.sc.x = sb.x;
+          mission.sc.y = sb.y;
+          ekf.x[0] = sb.x;
+          ekf.x[1] = sb.y;
+          baselineEkf.x[0] = sb.x;
+          baselineEkf.x[1] = sb.y;
+        }
+
+        // 4) Run predictive intercept guidance + shared sensors + parallel dual EKF
+        if (mission.status === "NAVIGATING") {
+          navigatedThisFrame = true;
+          mission.elapsedSeconds += dt;
+          mission.tickCount += 1;
+          const target = getBodyByKey(mission.destKey);
+
+          const posCov = ekf.P[0][0] + ekf.P[1][1];
+          const useX = posCov < 1e22 ? ekf.x[0] : mission.sc.x;
+          const useY = posCov < 1e22 ? ekf.x[1] : mission.sc.y;
+
+          const cruiseSpeed = getCruiseSpeed(target);
+          const dx0 = target.x - useX;
+          const dy0 = target.y - useY;
+          const dist0 = Math.hypot(dx0, dy0) || 1;
+
+          // Predictive orbital intercept (leads fast-moving inner planets)
+          let predX = target.x;
+          let predY = target.y;
+          if (target.omega > 0) {
+            const maxLeadTime = 0.45 * target.periodDays * SECONDS_IN_DAY;
+            let tGo = Math.min(dist0 / cruiseSpeed, maxLeadTime);
+            for (let iter = 0; iter < 3; iter++) {
+              const futureAngle = target.angle + target.omega * tGo;
+              predX = Math.cos(futureAngle) * target.au * AU;
+              predY = Math.sin(futureAngle) * target.au * AU;
+              const predDist = Math.hypot(predX - useX, predY - useY);
+              tGo = Math.min(predDist / cruiseSpeed, maxLeadTime);
+            }
+          }
+
+          // Terminal rendezvous inside 0.6 AU matches planet's orbital velocity
+          let desVx;
+          let desVy;
+          let Kp;
+          if (dist0 < 0.6 * AU) {
+            const closingSpeed = Math.min(cruiseSpeed, Math.max(12000, dist0 / (dt * 2)));
+            desVx = target.vx + (dx0 / dist0) * closingSpeed;
+            desVy = target.vy + (dy0 / dist0) * closingSpeed;
+            Kp = 5.0e-6;
+          } else {
+            const pdx = predX - useX;
+            const pdy = predY - useY;
+            const pdist = Math.hypot(pdx, pdy) || 1;
+            desVx = (pdx / pdist) * cruiseSpeed;
+            desVy = (pdy / pdist) * cruiseSpeed;
+            Kp = 2.8e-6;
+          }
+
+          const axTrue = Kp * (desVx - mission.sc.vx);
+          const ayTrue = Kp * (desVy - mission.sc.vy);
+
+          mission.sc.vx += axTrue * dt;
+          mission.sc.vy += ayTrue * dt;
+          mission.sc.x += mission.sc.vx * dt;
+          mission.sc.y += mission.sc.vy * dt;
+
+          const lastPt = mission.sc.trail[mission.sc.trail.length - 1];
+          if (!lastPt || Math.hypot(mission.sc.x - lastPt.x, mission.sc.y - lastPt.y) > 0.04 * AU) {
+            mission.sc.trail.push({ x: mission.sc.x, y: mission.sc.y });
+            if (mission.sc.trail.length > 600) mission.sc.trail.shift();
+          }
+
+          // Shared synthetic sensor stream for fair AI-EKF vs Pure EKF comparison
+          sensors.stepDrift();
+          const [axMeas, ayMeas] = sensors.measureQIMU(axTrue, ayTrue, sensorConfig.qimu);
+          const rMeas = sensors.measurePulsars(mission.sc.x, mission.sc.y);
+          const bearingMeas = sensors.measureStarBearing(mission.sc.x, mission.sc.y);
+
+          ekf.predict(axMeas, ayMeas, dt, aiCore, sensorConfig.ai);
+          baselineEkf.predict(axMeas, ayMeas, dt, null, false);
+
+          const pulsarFixReady = mission.tickCount % PULSAR_CADENCE_TICKS === 0;
+          if (sensorConfig.pulsar && pulsarFixReady) {
+            ekf.updatePulsars(pulsarAngles, rMeas, sensors.pulsarNoise, aiCore, sensorConfig.ai, dt);
+            baselineEkf.updatePulsars(pulsarAngles, rMeas, sensors.pulsarNoise, null, false, dt);
+          }
+          if (sensorConfig.star) {
+            ekf.updateStarBearing(bearingMeas, sensors.starNoise);
+            baselineEkf.updateStarBearing(bearingMeas, sensors.starNoise);
+          }
+
+          // Record BOTH filter errors on EVERY tick (prevents simSpeed=3x pulsar-fix aliasing)
+          const tickAiErrKm = Math.hypot(mission.sc.x - ekf.x[0], mission.sc.y - ekf.x[1]) / 1000;
+          const tickBaseErrKm = Math.hypot(mission.sc.x - baselineEkf.x[0], mission.sc.y - baselineEkf.x[1]) / 1000;
+          telemetryChart.recordTick(mission.elapsedSeconds / SECONDS_IN_DAY, tickAiErrKm, tickBaseErrKm);
+
+          const trueDistToTarget = Math.hypot(mission.sc.x - target.x, mission.sc.y - target.y);
+          if (trueDistToTarget < 0.08 * AU) {
+            mission.status = "ARRIVED";
+            mission.sc.vx = 0;
+            mission.sc.vy = 0;
+            updateStatusUI();
+            break;
+          }
+        }
+      }
+
+      const target = getBodyByKey(mission.destKey);
+      const distAU = Math.hypot(mission.sc.x - target.x, mission.sc.y - target.y) / AU;
+      outDist.textContent = `${distAU.toFixed(3)} AU`;
+
+      if (mission.status === "NAVIGATING" || mission.status === "ARRIVED") {
+        outTime.textContent = formatTime(mission.elapsedSeconds);
+        const filtSpeedKms = Math.hypot(ekf.x[2], ekf.x[3]) / 1000;
+        outSpeed.textContent = `${(mission.status === "ARRIVED" ? 0 : filtSpeedKms).toFixed(2)} km/s`;
+
+        outError.textContent = `${telemetryChart.latestAiRms.toFixed(1)} km`;
+        outBaseError.textContent = `${telemetryChart.latestBaseRms.toFixed(1)} km`;
+
+        if (navigatedThisFrame) {
+          telemetryChart.render();
+          const stats = telemetryChart.getStats();
+          if (stats.hasData) {
+            const sign = stats.improvementPct >= 0 ? "-" : "+";
+            const absPct = Math.abs(stats.improvementPct).toFixed(0);
+            outRmseGain.textContent = `AI ${sign}${absPct}% (${stats.aiRmseKm.toFixed(1)} vs ${stats.baseRmseKm.toFixed(1)} km)`;
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 9. RENDERING PIPELINE (FULL-SCREEN DEEP SPACE CANVAS)
+    // =========================================================================
+    function render(now) {
+      const t = now * 0.001;
+      ctx.fillStyle = "#03060f";
+      ctx.fillRect(0, 0, width, height);
+
+      const bgGrad = ctx.createRadialGradient(
+        width * 0.5 + camera.x, height * 0.5 + camera.y, 10,
+        width * 0.5 + camera.x, height * 0.5 + camera.y, Math.max(width, height) * 0.85
+      );
+      bgGrad.addColorStop(0, "rgba(18, 28, 56, 0.35)");
+      bgGrad.addColorStop(0.55, "rgba(6, 12, 28, 0.15)");
+      bgGrad.addColorStop(1, "rgba(2, 4, 10, 0)");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      for (const s of bgStars) {
+        const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed * 40 + s.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const center = worldToScreen(0, 0);
+      const outerRefRadius = Math.pow(46, VIS_POWER) * getBaseScale() * camera.zoom;
+
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      for (const star of HIPPARCOS_STARS) {
+        const r = outerRefRadius * star.distFactor;
+        const sx = center.x + Math.cos(star.angle) * r;
+        const sy = center.y + Math.sin(star.angle) * r;
+
+        const g = ctx.createRadialGradient(sx, sy, 0.5, sx, sy, star.size * 4);
+        g.addColorStop(0, star.color);
+        g.addColorStop(1, "rgba(186, 230, 253, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(sx, sy, star.size * 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(sx, sy, star.size * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(186, 230, 253, 0.62)";
+        ctx.fillText(`${star.name} (${star.hip})`, sx + 7, sy + 3);
+      }
+
+      const scScreen = worldToScreen(mission.sc.x, mission.sc.y);
+      for (const p of PULSARS) {
+        const r = outerRefRadius * 1.04;
+        const px = center.x + Math.cos(p.angle) * r;
+        const py = center.y + Math.sin(p.angle) * r;
+
+        const pulse = (t * (10 / p.periodMs)) % 1;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(1 - pulse) * 0.65})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(px, py, 4 + pulse * 14, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(253, 224, 71, 0.75)";
+        ctx.fillText(`${p.name} (${p.periodMs}ms)`, px + 8, py - 4);
+
+        if (mission.status === "NAVIGATING" && sensorConfig.pulsar) {
+          ctx.save();
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.22)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(scScreen.x, scScreen.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      for (const a of mainBelt) {
+        const pt = worldToScreen(Math.cos(a.angle) * a.au * AU, Math.sin(a.angle) * a.au * AU);
+        ctx.fillStyle = `rgba(148, 163, 184, ${a.alpha})`;
+        ctx.fillRect(pt.x, pt.y, a.size, a.size);
+      }
+      for (const k of kuiperBelt) {
+        const pt = worldToScreen(Math.cos(k.angle) * k.au * AU, Math.sin(k.angle) * k.au * AU);
+        ctx.fillStyle = `rgba(100, 116, 139, ${k.alpha})`;
+        ctx.fillRect(pt.x, pt.y, k.size, k.size);
+      }
+
+      for (const p of planets) {
+        const rVis = Math.pow(p.au, VIS_POWER) * getBaseScale() * camera.zoom;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, rVis, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const sunRadius = Math.max(10, 16 * Math.sqrt(camera.zoom));
+      const corona = ctx.createRadialGradient(center.x, center.y, sunRadius * 0.3, center.x, center.y, sunRadius * 3.6);
+      corona.addColorStop(0, "rgba(255, 251, 235, 1)");
+      corona.addColorStop(0.25, "rgba(253, 224, 71, 0.85)");
+      corona.addColorStop(0.55, "rgba(249, 115, 22, 0.32)");
+      corona.addColorStop(1, "rgba(249, 115, 22, 0)");
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, sunRadius * 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fef08a";
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, sunRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const p of planets) {
+        const pos = worldToScreen(p.x, p.y);
+        const r = Math.max(2.5, p.radius * Math.pow(camera.zoom, 0.35));
+
+        if (p.hasRings) {
+          ctx.save();
+          ctx.translate(pos.x, pos.y);
+          ctx.rotate(-0.35);
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.45)";
+          ctx.lineWidth = Math.max(2, r * 0.32);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, r * 2.1, r * 0.65, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const pGrad = ctx.createRadialGradient(pos.x - r * 0.35, pos.y - r * 0.35, r * 0.15, pos.x, pos.y, r);
+        pGrad.addColorStop(0, p.highlight);
+        pGrad.addColorStop(1, p.color);
+        ctx.fillStyle = pGrad;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (mission.destKey === p.name) {
+          const flash = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 7));
+          ctx.strokeStyle = `rgba(232, 121, 249, ${flash})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r + 6 + flash * 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = "rgba(226, 232, 240, 0.78)";
+        ctx.font = "11px 'Inter', sans-serif";
+        ctx.fillText(p.name, pos.x + r + 5, pos.y + 3);
+      }
+
+      if (mission.destKey === "DEEP_SPACE") {
+        const dp = worldToScreen(deepSpaceWaypoint.x, deepSpaceWaypoint.y);
+        const flash = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 7));
+        ctx.strokeStyle = `rgba(232, 121, 249, ${flash})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(dp.x, dp.y, 10 + flash * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#f0abfc";
+        ctx.beginPath();
+        ctx.arc(dp.x, dp.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText("Deep Space (12 AU)", dp.x + 14, dp.y + 4);
+      }
+
+      if (mission.sc.trail.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.65)";
+        ctx.lineWidth = 2;
+        ctx.shadowColor = "#22d3ee";
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        const p0 = worldToScreen(mission.sc.trail[0].x, mission.sc.trail[0].y);
+        ctx.moveTo(p0.x, p0.y);
+        for (let i = 1; i < mission.sc.trail.length; i++) {
+          const pt = worldToScreen(mission.sc.trail[i].x, mission.sc.trail[i].y);
+          ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.lineTo(scScreen.x, scScreen.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const heading = (mission.sc.vx !== 0 || mission.sc.vy !== 0)
+        ? Math.atan2(mission.sc.vy, mission.sc.vx)
+        : -Math.PI / 4;
+
+      ctx.save();
+      ctx.translate(scScreen.x, scScreen.y);
+      ctx.rotate(heading);
+      ctx.fillStyle = "#22d3ee";
+      ctx.shadowColor = "#22d3ee";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-6, -5.5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      if (mission.status === "NAVIGATING" || mission.status === "ARRIVED") {
+        // Baseline Pure EKF (Amber Diamond)
+        const baseScreen = worldToScreen(baselineEkf.x[0], baselineEkf.x[1]);
+        const dSz = 7;
+        ctx.save();
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(baseScreen.x, baseScreen.y - dSz);
+        ctx.lineTo(baseScreen.x + dSz, baseScreen.y);
+        ctx.lineTo(baseScreen.x, baseScreen.y + dSz);
+        ctx.lineTo(baseScreen.x - dSz, baseScreen.y);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+
+        // AI-EKF Fused Estimate (Emerald Crosshair)
+        const estScreen = worldToScreen(ekf.x[0], ekf.x[1]);
+        const sz = 9;
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(estScreen.x - sz, estScreen.y);
+        ctx.lineTo(estScreen.x + sz, estScreen.y);
+        ctx.moveTo(estScreen.x, estScreen.y - sz);
+        ctx.lineTo(estScreen.x, estScreen.y + sz);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(estScreen.x, estScreen.y, 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // =========================================================================
+    // 10. RESIZE & MAIN LOOP
+    // =========================================================================
+    function handleResize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      telemetryChart.render();
+    }
+
+    function loop(now) {
+      stepSimulation();
+      render(now);
+      requestAnimationFrame(loop);
+    }
+
+    function startApp() {
+      window.addEventListener("resize", handleResize);
+      handleResize();
+      placeSpacecraftAtStart();
+      updateStatusUI();
+      updateSensorLockUI();
+      requestAnimationFrame(loop);
+    }
+
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", startApp);
+    } else {
+      startApp();
+    }
+  </script>
+</body>
+</html>
